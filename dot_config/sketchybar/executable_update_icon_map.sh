@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-version="2.0.24"
+version="3.0.42"
 echo "instaling font"
 curl -L "https://github.com/kvndrsslr/sketchybar-app-font/releases/download/v${version}/sketchybar-app-font.ttf" -o "${HOME}/Library/Fonts/sketchybar-app-font.ttf"
 

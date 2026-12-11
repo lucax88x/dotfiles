@@ -1,0 +1,139 @@
+#!/bin/sh
+# Move Homebrew casks from /Applications to ~/Applications.
+# Needed when brew's own uninstall needs `sudo rm` (blocked by IT) but `sudo mv` is allowed.
+#
+# usage: brew-cask-to-home [-n] [-y] <cask>...
+#        brew-cask-to-home [-n] [-y] --all
+#   -n     dry run: print what would happen
+#   -y     don't ask for confirmation before each cask
+#   --all  every installed cask that still has an app in /Applications
+set -eu
+
+DRY=0
+ALL=0
+YES=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -n) DRY=1 ;;
+    -y) YES=1 ;;
+    --all) ALL=1 ;;
+    -h | --help) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -*) echo "unknown option: $1" >&2; exit 2 ;;
+    *) break ;;
+  esac
+  shift
+done
+
+if [ "$ALL" -eq 1 ]; then
+  # shellcheck disable=SC2046
+  set -- $(brew list --cask)
+fi
+[ $# -gt 0 ] || { echo "usage: $(basename "$0") [-n] [-y] <cask>... | --all" >&2; exit 2; }
+
+SRC=/Applications
+DEST="$HOME/Applications"
+TRASH="$HOME/.cache/brew-cask-to-home/$(date +%Y%m%d-%H%M%S)"
+CASKROOM="$(brew --prefix)/Caskroom"
+moved="" skipped="" failed=""
+
+run() {
+  echo "  + $*"
+  [ "$DRY" -eq 1 ] || "$@"
+}
+
+for cask in "$@"; do
+  echo "==> $cask"
+  json=$(brew info --cask --json=v2 "$cask" 2>/dev/null) || { echo "  not a cask, skipping"; skipped="$skipped $cask"; continue; }
+
+  if printf "%s" "$json" | jq -e '[.casks[0].artifacts[] | keys[0]] | any(. == "pkg" or . == "installer")' >/dev/null; then
+    echo "  pkg/installer cask (appdir does not apply), skipping"
+    skipped="$skipped $cask"
+    continue
+  fi
+
+  # install hooks that need sudo (e.g. parallels' `sudo inittool init`) are blocked -> reinstall would fail
+  if printf "%s" "$json" | jq -e '[.casks[0].artifacts[] | (.preflight_steps, .postflight_steps)? // empty | .. | objects | select(.sudo == true)] | length > 0' >/dev/null; then
+    echo "  install hooks need sudo (blocked), keep it in $SRC, skipping"
+    skipped="$skipped $cask"
+    continue
+  fi
+
+  # app artifact: [source] or [source, {target: ...}] -> basename of target or source
+  apps=$(printf "%s" "$json" | jq -r '.casks[0].artifacts[] | .app? // empty | (.[1].target? // .[0]) | split("/") | last')
+  if [ -z "$apps" ]; then
+    echo "  no app artifact, skipping"
+    skipped="$skipped $cask"
+    continue
+  fi
+
+  present=$(printf "%s\n" "$apps" | while IFS= read -r app; do
+    if [ -e "$SRC/$app" ]; then echo "$app"; fi
+  done)
+  # missing from DEST? -> needs (re)install even if already gone from SRC (e.g. an interrupted run)
+  missing=$(printf "%s\n" "$apps" | while IFS= read -r app; do
+    if [ ! -e "$DEST/$app" ]; then echo "$app"; fi
+  done)
+  if [ -z "$present" ] && [ -z "$missing" ]; then
+    echo "  already in $DEST, skipping"
+    skipped="$skipped $cask"
+    continue
+  fi
+
+  if [ "$DRY" -eq 0 ] && [ "$YES" -eq 0 ]; then
+    if [ -n "$present" ]; then
+      printf "  move %s to %s and reinstall %s there? [y/N] " "$(printf "%s" "$present" | tr '\n' ',' | sed 's/,$//; s/,/, /g')" "$DEST" "$cask"
+    else
+      printf "  reinstall %s into %s? [y/N] " "$cask" "$DEST"
+    fi
+    answer=""
+    read -r answer </dev/tty || answer=""
+    case "$answer" in
+      y | Y | yes) ;;
+      *) echo "  skipped"; skipped="$skipped $cask"; continue ;;
+    esac
+  fi
+
+  if [ -n "$present" ]; then
+    run mkdir -p "$TRASH"
+    for app in $(printf "%s\n" "$present" | tr ' ' '\037'); do
+      app=$(printf "%s" "$app" | tr '\037' ' ')
+      if pgrep -f "$SRC/$app/" >/dev/null 2>&1; then
+        echo "  quitting ${app%.app}"
+        if [ "$DRY" -eq 0 ]; then
+          osascript -e "quit app \"$SRC/$app\"" >/dev/null 2>&1 || true
+          sleep 2
+          pkill -f "$SRC/$app/" 2>/dev/null || true
+        fi
+      fi
+      if ! run sudo mv "$SRC/$app" "$TRASH/"; then
+        echo "  !! could not move $SRC/$app"
+        failed="$failed $cask"
+        continue 2
+      fi
+      # root-owned bundles: try to take ownership; if that fails too, just leave them in the trash dir
+      if ! run rm -rf "${TRASH:?}/$app" 2>/dev/null; then
+        run sudo chown -R "$(id -un)" "$TRASH/$app" 2>/dev/null && run rm -rf "${TRASH:?}/$app" 2>/dev/null ||
+          echo "  (root-owned, left in $TRASH/$app - delete later or ignore)"
+      fi
+    done
+  fi
+
+  run rm -rf "${CASKROOM:?}/$cask"
+  if run brew install --cask --force --appdir="$DEST" "$cask"; then
+    moved="$moved $cask"
+  else
+    echo "  !! install failed for $cask (old app removed; trash dir: $TRASH)"
+    failed="$failed $cask"
+  fi
+done
+
+echo
+echo "moved:  ${moved:- -}"
+echo "skipped:${skipped:- -}"
+echo "failed: ${failed:- -}"
+if [ -n "$moved" ]; then
+  echo
+  echo "Note: apps now live in $DEST. Re-grant Accessibility / Screen Recording etc."
+  echo "in System Settings > Privacy & Security, and fix Login Items if needed."
+fi
+[ -z "$failed" ]

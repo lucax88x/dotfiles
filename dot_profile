@@ -17,3 +17,6 @@ export PATH="$PATH:$HOME/.local/share/bob/nvim-bin"
 export PATH="$PATH:$HOME/Library/Application Support/JetBrains/Toolbox/scripts"
 # used by jetbrains toolbox for linux
 export PATH="$PATH:/home/lucatrazzi/.local/share/JetBrains/Toolbox/scripts"
+
+# install brew casks to ~/Applications (no admin rights for /Applications)
+export HOMEBREW_CASK_OPTS="--appdir=$HOME/Applications"

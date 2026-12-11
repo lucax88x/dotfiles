@@ -1,11 +1,30 @@
 ---
+bar:
+  topmost: "on"
+
 left:
   - main_icon
   - aerospace
+left_notch:
+  - herdr
 right_notch:
   - front_app
 right:
   - sensors
   - cpu
   - battery
+  - wifi
+  - bluetooth
+  - date
   - calendar
+
+colors:
+  background: "0xff1e1e2e"
+  muted_foreground: "0xffb8c0e0"
+  unfocused_workspace_background: "0xff313244"
+
+herdr:
+  command: /Users/luca.trazzi/.local/bin/hc
+
+aerospace:
+  help: true

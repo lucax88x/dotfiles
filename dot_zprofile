@@ -23,3 +23,6 @@ fi
 if [[ -d "$HOME/.local/bin/mise" ]]; then
   eval "$($HOME/.local/bin/mise activate zsh)"
 fi
+
+# install brew casks to ~/Applications (no admin rights for /Applications)
+export HOMEBREW_CASK_OPTS="--appdir=$HOME/Applications"
