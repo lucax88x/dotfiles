@@ -11,8 +11,9 @@ go = "1.25.5"
 node = "25.2.1"
 python = "latest"
 
-"npm:@openai/codex" = "0.159.0"
+"npm:@openai/codex" = "0.174.0"
 "npm:@tektona/cli" = "latest"
+pandoc = "latest"
 
 [settings]
 auto_update = true

@@ -13,6 +13,7 @@ right:
   - sensors
   - cpu
   - battery
+  - globalprotect
   - wifi
   - bluetooth
   - date
